@@ -63,7 +63,7 @@ def generate(text, key):
     body = json.dumps({'model': 'slg.3.md', 'avatar': 'default-female',
                        'input': {'text': text}}).encode()
     job = _job(key, body=body)
-    deadline = time.monotonic() + 100
+    deadline = time.monotonic() + 80
     while job['status'] in ('queued', 'in_progress'):
         if time.monotonic() >= deadline:
             raise GenerationError('Signing took too long. Try a shorter passage.')

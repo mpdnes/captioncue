@@ -83,7 +83,7 @@ def translate(key, data):
         payload['hint'] = context.strip()
     path = '/sign/translations'
     job = request(key, path, payload)
-    deadline = time.monotonic() + 100
+    deadline = time.monotonic() + 85
     while job['status'] in ('queued', 'in_progress'):
         if time.monotonic() >= deadline:
             raise QuestionError('Translation timed out. Try a shorter question.')
