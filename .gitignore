@@ -1,9 +1,36 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.htpasswd
+
+# Python and virtual environments
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.venv/
+venv/
+
+# Node / browser testing
+node_modules/
+
+# Build outputs, logs, and local data
 output/
+data/
 *.log
+
+# Media (keep only bundled example clips)
+*.mp3
+*.wav
 *.mp4
 !captioncue/example.mp4
 !captioncue/question.mp4
-.env
+*.webm
+!captioncue/example.webm
+!captioncue/question.webm
+
+# OS files
+.DS_Store
+Thumbs.db
