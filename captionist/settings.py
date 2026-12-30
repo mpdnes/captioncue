@@ -1,8 +1,7 @@
 """Every setting the server takes from its environment, and the folders it reads.
 
-All the names start with CAPTIONIST_. They come from the process environment (on the server:
-the service unit and /etc/typewell-reader/env) or, on your own computer, from the .env file
-beside captionist_games.py, where the process environment wins. .env.example lists them.
+All the names start with CAPTIONIST_. They come from the process environment or, on your own
+computer, from the .env file beside the launcher, where the process environment wins.
 
 Each setting is a function, read when it is asked for, so that .env (loaded by app.main) and
 tests that change os.environ both take effect."""
@@ -121,7 +120,7 @@ def eval_api_key():
 
 
 def eval_model():
-    """The strongest Qwen on RIT's GenAI server as of 2026-12 (there is no Qwen 4 there)."""
+    """Default model for transcript evaluation."""
     return value('EVAL_MODEL', 'qwen3.8:27b')
 
 

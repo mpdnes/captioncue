@@ -1,9 +1,8 @@
 """AI for a class in progress: live notes and answers to students' questions, from a chat model
-on an OpenAI-style server (RIT's GenAI, POST <base>/chat/completions).
+on an OpenAI-style server (POST <base>/chat/completions).
 
-Set in the server's environment (the AI_* names fall back to the TTS_* ones, which already point
-at RIT's GenAI server on ciiics):
-  CAPTIONIST_AI_BASE_URL   e.g. https://api.genai.gccis.rit.edu/v1
+Set in the server's environment (the AI_* names fall back to the TTS_* ones):
+  CAPTIONIST_AI_BASE_URL   e.g. https://your-provider.example/v1
   CAPTIONIST_AI_API_KEY    the bearer key
   CAPTIONIST_AI_MODEL      default gemma4:latest
 
