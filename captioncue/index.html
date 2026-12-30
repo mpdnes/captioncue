@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CaptionCue · Notebook</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/vendor/katex/katex.min.css">
+<script defer src="/vendor/katex/katex.min.js"></script>
+<script defer src="/app.js"></script>
+<script defer src="/reading.js"></script>
+<script defer src="/editor.js"></script>
+<script defer src="/study.js"></script>
+<script defer src="/asl.js"></script>
+<script defer src="/guide.js"></script>
+<script defer src="/questions.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#0a5b53"/><path d="M9 11h18M9 17h13M9 23h7" stroke="white" stroke-width="3" stroke-linecap="round"/><path fill="#a7f2d1" d="m22 21 8 4-8 4z"/></svg>CaptionCue</div>
+  <select id="books" aria-label="Open notebook"></select>
+  <button id="newBook" class="quiet" data-icon="add">New</button>
+  <div class="spacer"></div>
+  <div id="tools">
+  <button id="tour" title="Take a tour or run setup again" class="quiet" data-icon="tour">Tour</button>
+  <button id="settings" class="quiet" data-icon="access">Accessibility</button>
+  <button id="configure" class="quiet" data-icon="spark">AI provider</button>
+  <button id="signSettings" data-icon="hand">Sign-Speak</button>
+  </div>
+</header>
+<main>
+  <section id="captions" aria-label="Captions">
+    <div class="bar">
+      <h1 data-icon="cc">Captions &amp; ASL</h1>
+      <span class="spacer"></span>
+      <button id="stop" hidden>Stop</button>
+      <button id="addSource" data-icon="add">Add source</button>
+      <button class="quiet expand" data-icon="expand" aria-label="Expand captions" title="Expand captions"></button>
+    </div>
+    <div class="row source">
+      <span class="hint" id="sourceStatus" role="status">No source connected</span>
+      <button class="quiet" id="trySigning" hidden data-icon="play">Play ASL example</button>
+      <select id="view" aria-label="Caption view"><option value="full">Full transcript</option><option value="focus">Focus</option><option value="line">One line</option></select>
+    </div>
+    <div id="empty">
+      <div class="symbol" data-icon="hand"></div>
+      <h2>Start with captions</h2>
+      <p>Choose a source, then use <strong>ASL</strong> beside any caption to see it signed.</p>
+      <div id="shortcuts">
+        <button data-source="mic" data-icon="mic">Use microphone</button>
+        <button data-source="typewell" data-icon="link">Connect TypeWell or a live feed</button>
+        <button data-source="file" data-icon="file">Import or paste a transcript</button>
+      </div>
+      <button class="quiet" id="sampleClass" data-icon="play">Try a sample class</button>
+    </div>
+    <div id="transcript" class="reading" role="region" aria-label="Transcript" tabindex="0" hidden></div>
+    <div class="sr" id="announcer" aria-live="polite"></div>
+    <div id="selectionTools" class="row" hidden>
+      <button id="saveSelection" class="primary">Save highlight</button>
+      <button id="signSelection">View in ASL</button>
+      <button id="askSelection" data-icon="speak" aria-haspopup="dialog">Ask about selection</button>
+    </div>
+    <footer>
+      <button id="catchUp" class="primary" aria-controls="panel" aria-expanded="false" data-icon="back">Catch up in ASL</button>
+      <button id="askClass" data-icon="speak" aria-haspopup="dialog">Ask a Question</button>
+      <button id="latest" hidden>↓ Latest</button>
+      <span class="spacer"></span>
+      <span class="hint" id="retention">Export to keep captions after reload.</span>
+    </footer>
+  </section>
+  <aside id="panel" aria-label="ASL and highlights" hidden>
+    <div class="row"><b data-icon="hand">Sign-Speak ASL</b><button class="quiet" id="closePanel" aria-label="Close ASL and highlights">✕</button></div>
+    <div id="pane-asl" tabindex="-1">
+    <div class="asl-row" id="rangeRow">
+      <h2>Catch up</h2>
+      <select id="aslLength" aria-label="Recent captions to replay">
+        <option value="writing" disabled>While I wrote</option>
+        <option value="1">Last sentence</option>
+        <option value="2" selected>Last 2 sentences</option>
+        <option value="4">Last 4 sentences</option>
+      </select>
+    </div>
+    <video id="aslVideo" hidden playsinline muted aria-label="ASL translation of the passage below"></video>
+    <input type="range" id="seek" min="0" max="1" step=".01" value="0" hidden aria-label="Seek in ASL video">
+    <div id="videoControls" class="asl-row" hidden>
+      <button id="playPause">Play</button>
+      <select aria-label="Signing speed" id="aslSpeed">
+        <option value="0.5">0.5×</option>
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.25">1.25×</option>
+        <option value="1.5">1.5×</option>
+      </select>
+      <button id="aslFull">Full screen</button>
+    </div>
+    <p id="aslStatus" role="status" hidden></p>
+    <div class="asl-row" id="parts" hidden>
+      <button id="previousPart">Previous</button>
+      <span class="hint" role="status" id="partNumber"></span>
+      <button id="nextPart">Next</button>
+    </div>
+    <div id="aslPassage" hidden>
+      <p id="aslOrigin" class="hint"></p>
+      <p id="aslText"></p>
+    </div>
+    <div class="asl-row">
+      <button class="primary" id="aslPlay" hidden>Watch in ASL</button>
+      <button id="aslSave" hidden>Save highlight</button>
+      <a id="aslDownload" download="CaptionCue-ASL.mp4" hidden>Download video</a>
+    </div>
+    <button id="aslLatest" hidden>Use latest captions</button>
+    <p class="hint" id="demoHint" hidden>Sample video from Sign-Speak · Plays offline</p>
+    <p class="hint" id="writingHint">While I wrote includes captions received since you started typing notes.</p>
+    <p id="aslInfo" class="hint">Watch in ASL sends this text to Sign-Speak. Only share authorized captions. Signing may contain errors. Results stay with Sign-Speak for 30 days.</p>
+    <button class="quiet" id="panelSettings" data-icon="sliders">Sign-Speak settings</button>
+    <label class="hint auto"><input type="checkbox" id="aslAuto" autocomplete="off">Send directly to Sign-Speak when I press ASL or Catch up in this notebook</label>
+    <p role="status" id="saveFeedback"></p>
+    <button id="showHighlights" class="quiet" data-icon="bookmark">View highlights</button>
+    </div>
+    <div id="highlights" tabindex="-1" hidden>
+    <div class="asl-row" id="savedHead">
+      <h2>Highlights <span id="savedCount"></span></h2>
+      <button class="quiet-button" id="exportHighlights" hidden>Export text</button>
+    </div>
+    <p class="hint" id="savedHint">Select caption text to save it to this notebook in your browser.</p>
+
+    <ul id="savedList"></ul>
+    <button id="returnASL" data-icon="back">Back to ASL</button>
+
+    </div>
+  </aside>
+  <section id="paper" aria-label="Notebook">
+    <div class="bar">
+      <nav aria-label="Notebook views">
+        <button id="mine" data-pane="editor" aria-pressed="true" data-icon="pen">My notes</button>
+        <button id="aiNotes" data-pane="study" aria-pressed="false" data-icon="spark">AI notes</button>
+        <button id="ask" data-pane="questions" aria-pressed="false" data-icon="ask">Ask AI</button>
+      </nav>
+      <button class="quiet expand" data-icon="expand" aria-label="Expand notebook" title="Expand notebook"></button>
+    </div>
+    <div id="editor" class="pane">
+      <div class="row meta"><span id="date" data-icon="calendar"></span><span id="saveState" role="status"></span></div>
+      <input id="title" aria-label="Notebook title" placeholder="Untitled notebook" maxlength="100">
+      <div id="format" role="group" aria-label="Note tools">
+        <button data-insert="heading" data-icon="heading" title="Heading" aria-label="Heading"></button>
+        <button data-insert="bullet" data-icon="list" title="Bullet list" aria-label="Bullet list"></button>
+        <button data-insert="task" data-icon="task" title="Task" aria-label="Task"></button>
+        <button data-insert="time" data-icon="clock" title="Insert time" aria-label="Insert time"></button>
+        <span class="spacer"></span>
+        <button id="preview" data-icon="eye" aria-pressed="false">Preview</button>
+      </div>
+      <textarea spellcheck="true" aria-label="My notes" id="notes" placeholder="Start writing your notes…"></textarea>
+      <div id="rendered" class="reading" tabindex="0" hidden></div>
+      <div id="writingBar" hidden>
+        <span id="writingCount" role="status"></span>
+        <button id="writingReplay" class="primary" data-icon="back" aria-controls="panel" hidden>Catch up in ASL</button>
+      </div>
+      <div class="row hint"><span id="words"></span><button class="quiet" id="deleteBook" data-icon="trash" aria-label="Delete notebook" title="Delete notebook"></button></div>
+    </div>
+    <div id="study" class="pane" hidden>
+      <div class="row">
+        <button id="generate" class="primary" data-icon="spark">Generate notes</button>
+        <label class="check"><input id="liveNotes" type="checkbox" autocomplete="off">Auto-update</label>
+      </div>
+      <p class="hint">Use captions and previous AI notes to find topics, announcements, questions, worked examples and key terms. Auto-update checks for new text every minute.</p>
+      <div id="outline" class="reading"></div>
+      <div class="row" id="studyActions" hidden><button id="addOutline">Add to my notes</button><button id="clearOutline" class="quiet">Clear AI notes</button></div>
+    </div>
+    <div id="questions" class="pane" hidden>
+      <h2>Ask about this class</h2>
+      <p class="hint">Answers use recent captions and this conversation. Choose a paragraph number to check the source.</p>
+      <div id="thread" class="reading" role="log" tabindex="0" aria-label="Conversation"></div>
+      <div id="prompts">
+        <button>Catch me up</button><button>Any deadlines?</button><button>Main ideas so far?</button>
+      </div>
+      <form id="askForm"><input id="question" aria-label="Ask a question" placeholder="Ask a question…" maxlength="1000" required autocomplete="off"><button class="primary" id="sendAsk">Send</button></form>
+    </div>
+    <div id="aiInfo" hidden>
+      <button id="chooseProvider" class="quiet" data-icon="sliders">Choose AI provider</button>
+      <p class="hint">Only share authorized captions. AI can make mistakes.</p>
+      <p role="status" id="aiStatus"></p>
+    </div>
+    <footer><button id="openSaved" data-icon="bookmark"><span id="highlightLabel">Highlights (0)</span></button><span class="spacer"></span><button class="quiet" id="exportBook" data-icon="download">Export</button></footer>
+  </section>
+</main>
+<dialog id="questionMode" aria-labelledby="voiceTitle">
+  <div class="row">
+    <div><div class="kicker">Sign-Speak · IRIS 5</div><h2 id="voiceTitle" tabindex="-1">Ask a Question</h2></div>
+    <button data-close aria-label="Close question mode" class="quiet">✕</button>
+  </div>
+  <div id="voiceGrid">
+    <div>
+      <label for="signContext">Context <span class="hint">Optional</span></label>
+      <textarea id="signContext" class="reading" rows="2" maxlength="1500" placeholder="Type a topic, name or phrase…" autocomplete="off"></textarea>
+      <p class="hint" id="contextHelp">IRIS 5 uses this as a translation hint. Only your question is read aloud.</p>
+      <div id="cameraFrame">
+        <video id="webcam" muted playsinline aria-label="Camera preview" hidden></video>
+        <video id="questionSample" muted playsinline preload="none" hidden aria-label="Sample signed question about the quiz">
+          <source src="/question.mp4" type="video/mp4">
+          <source src="/question.webm" type="video/webm">
+        </video>
+        <div id="cameraGuide"><span data-icon="camera"></span><b>Sign your question</b>
+          <span>Keep your face and both hands in view.</span></div>
+        <span id="recordTime" hidden></span>
+      </div>
+      <div class="voiceActions">
+        <button id="cameraAction" class="primary">Turn on camera</button>
+        <button id="discardVideo" hidden>Discard</button>
+        <button id="translateVideo" class="primary" hidden>Translate with IRIS 5</button>
+        <button id="tryQuestion" data-icon="play">Try example</button>
+      </div>
+      <p class="hint" id="voicePrivacy">Video only, up to 45 seconds. Translate sends the clip and context to Sign-Speak. Results stay there for 30 days. Fees may apply.</p>
+      <button class="quiet" id="questionSettings">Sign-Speak settings</button>
+    </div>
+    <div id="voiceReview">
+      <label for="spokenText">Your question</label>
+      <textarea class="reading" id="spokenText" rows="4" maxlength="4096" autocomplete="off" placeholder="Review the English translation here or type a question…"></textarea>
+      <p class="hint">Check the wording before speaking. You can edit any part.</p>
+      <label for="voiceChoice">Voice</label>
+      <select id="voiceChoice">
+        <option value="device">Device voice · English</option>
+        <option value="default-female">Sign-Speak · Female</option>
+        <option value="default-male">Sign-Speak · Male</option>
+      </select>
+      <p id="voiceHelp" class="hint"></p>
+      <label class="check" id="autoVoiceLabel"><input type="checkbox" id="autoVoice" autocomplete="off">Speak immediately after translation</label>
+      <div class="voiceActions">
+        <button id="speakQuestion" data-icon="speak" class="primary" disabled>Speak aloud</button>
+        <button id="stopVoice" hidden>Stop speaking</button>
+        <button id="resetQuestion" class="quiet">Clear</button>
+      </div>
+      <div id="voiceStatus" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+</dialog>
+<dialog id="guide" aria-labelledby="guideTitle">
+  <div class="welcomeTop">
+    <div class="brand"></div>
+    <span class="spacer"></span>
+    <button class="quiet" aria-label="Accessibility" id="guideAccess" data-icon="access">Accessibility</button>
+    <button id="skipGuide">Skip setup</button>
+  </div>
+  <div id="guideBody">
+    <div id="guideCopy">
+      <div class="kicker" id="guideStep">Welcome to CaptionCue</div>
+      <h2 id="guideTitle" tabindex="-1">Take notes.<br>Catch up in <span>ASL.</span></h2>
+      <p id="guideText">Read live captions alongside your notes. Missed a moment? Watch it in American Sign Language with Sign-Speak.</p>
+      <div class="actions" id="introActions">
+        <button class="primary" id="begin">Set up my notebook <span aria-hidden="true">→</span></button>
+        <button id="startTour" data-icon="tour">Take a tour</button>
+      </div>
+      <button class="quiet" id="trySample" data-icon="play">Try a sample class · No key needed</button>
+      <div class="actions" id="tourActions" hidden>
+        <button id="tourBack">Back</button>
+        <button class="primary" id="tourNext">Next</button>
+      </div>
+    </div>
+    <div class="example">
+      <svg aria-hidden="true" viewBox="0 0 72 72" class="rays"><path d="M8 38 23 6M27 48 54 23M38 64 67 55" stroke="currentColor" fill="none" stroke-linecap="round" stroke-width="6"/></svg>
+      <div class="exampleCard">
+        <div id="demoSigning">
+          <div class="film">
+            <video muted playsinline preload="auto" id="demoClip" aria-label="ASL example of The quiz is on Friday.">
+              <source src="/example.mp4" type="video/mp4">
+              <source src="/example.webm" type="video/webm">
+            </video>
+            <span>Sign-Speak</span>
+            <button id="demoPlay" aria-label="Play ASL example" data-icon="play"></button>
+          </div>
+          <div class="exampleCaption"><span data-icon="cc"></span>The quiz is on Friday.</div>
+        </div>
+        <div id="demoMark" hidden>
+          <h3 data-icon="cc">Captions &amp; ASL</h3>
+          <p>Bring your lab notebook tomorrow.</p>
+          <p><span id="quiz">The quiz is on Friday.</span></p>
+          <button id="demoSave" data-icon="bookmark" aria-pressed="false">Save highlight</button>
+        </div>
+        <div id="demoNotes" hidden>
+          <h3 data-icon="pen">My notes</h3>
+          <p><strong>Biology</strong></p>
+          <p>• Photosynthesis uses light energy.</p>
+          <p>• Roots absorb water from the soil.</p>
+          <button id="demoCatch" data-icon="back" class="primary">Catch up in ASL</button>
+        </div>
+        <div id="demoRead" hidden>
+          <h3 data-icon="access">Accessibility</h3>
+          <p class="reading">The quiz is on Friday.</p>
+          <button id="demoSettings" data-icon="sliders">Adjust my reading settings</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</dialog>
+<dialog id="setup" aria-labelledby="setupTitle">
+  <div class="row"><span class="kicker" id="setupStep">Step 1 of 3</span><button class="quiet" id="exitSetup" aria-label="Close setup">✕</button></div>
+  <h2 id="setupTitle" tabindex="-1"></h2>
+  <div id="sourceStep">
+    <p>Choose where your captions will come from. You can change this in your notebook.</p>
+    <div id="choices" role="group" aria-label="Caption sources">
+      <button data-choice="sample" data-icon="play">Sample class<small>Try a biology lesson</small></button>
+      <button data-choice="mic" data-icon="mic">Microphone<small>Speech to text</small></button>
+      <button data-choice="typewell" data-icon="link">TypeWell<small>Reader link</small></button>
+      <button data-choice="stream" data-icon="signal">Live feed<small>SSE or WebSocket</small></button>
+      <button data-choice="file" data-icon="file">Transcript file<small>TXT, SRT or VTT</small></button>
+      <button data-choice="paste" data-icon="pen">Paste text<small>From any service</small></button>
+    </div>
+    <div class="row"><button class="quiet" id="laterSource">Choose later</button><button id="nextSource" class="primary" disabled>Continue</button></div>
+  </div>
+  <form id="signStep" autocomplete="off" hidden>
+    <p>Watch captions in ASL or sign a question with IRIS 5 and have it spoken aloud. You can try the sample without a key.</p>
+    <p class="hint" id="signState" role="status"></p>
+    <label>Sign-Speak API key <input type="password" id="signKey" maxlength="4096" spellcheck="false" autocomplete="off" placeholder="Optional for this tab"></label>
+    <p class="hint">A tab key takes priority until you clear it or reload. Only share authorized captions. Sign-Speak keeps results for 30 days. Fees may apply.</p>
+    <label class="check"><input type="checkbox" id="quickSign" autocomplete="off">Send directly when I press ASL or Catch up in this notebook</label>
+    <div class="row"><button type="button" id="backSource" class="quiet">Back</button><button class="primary" id="nextSign">Continue</button></div>
+  </form>
+</dialog>
+<dialog id="sources" aria-labelledby="sourceHeading">
+  <div class="row"><h2 id="sourceHeading">Add captions</h2><button class="quiet" data-close aria-label="Close sources">✕</button></div>
+  <form id="sourceForm">
+    <label>Source<select id="kind">
+      <option value="mic">Microphone · speech recognition</option>
+      <option value="paste">Paste text</option>
+      <option value="file">Transcript file · TXT, VTT, SRT</option>
+      <option value="typewell">TypeWell reader link</option>
+      <option value="stream">Live feed · SSE or WebSocket</option>
+    </select></label>
+    <div data-kind="mic">
+      <p>English speech recognition uses your browser’s microphone service. Audio may be processed online. Get permission before transcribing.</p>
+      <p id="micInfo" class="hint"></p>
+    </div>
+    <label data-kind="paste" hidden>Caption text<textarea id="pasteText" rows="6" maxlength="400000"></textarea></label>
+    <label data-kind="file" hidden>Choose a transcript<input type="file" id="file" accept=".txt,.vtt,.srt"></label>
+    <label data-kind="typewell" hidden>Reader link<input id="link" placeholder="east.typewell.com/abcdefgh" autocomplete="off"></label>
+    <label data-kind="stream" hidden>Live feed URL<input id="feed" placeholder="https://… or wss://…" autocomplete="off"><span class="hint">Use a trusted event stream or WebSocket that sends caption text or JSON with a text field. Meeting links need a compatible bridge.</span></label>
+    <p id="sourceError" role="alert"></p>
+    <button class="primary" id="start">Start microphone</button>
+  </form>
+</dialog>
+<dialog id="providerDialog" aria-labelledby="providerHeading">
+  <div id="providerStep" hidden><div class="row"><span class="kicker">Step 3 of 3</span><button id="skipAI">Skip AI for now</button></div><p>Optional · Connect an AI provider for notes and questions. ASL works separately.</p></div>
+  <div class="row"><h2 id="providerHeading">AI provider</h2><button class="quiet" data-close aria-label="Close provider settings">✕</button></div>
+  <form id="providerForm" autocomplete="off">
+    <label>Provider<select id="provider"></select></label>
+    <p id="destination" class="hint"></p>
+    <label>Model<input id="model" required maxlength="160" spellcheck="false"></label>
+    <label id="keyField">API key<input type="password" id="apiKey" maxlength="4096" autocomplete="off" spellcheck="false"></label>
+    <p class="hint">Keys stay in memory until you disconnect or reload. Generating notes or asking a question sends captions and relevant AI context to the selected provider. Your personal notes stay here. Provider fees may apply.</p>
+    <div class="row"><button type="button" class="quiet" id="forget">Disconnect</button><button type="button" id="backSign" class="quiet" hidden>Back</button><button class="primary">Use provider</button></div>
+  </form>
+
+</dialog>
+<dialog id="preferences" aria-labelledby="prefHeading">
+  <div class="row"><h2 id="prefHeading">Accessibility</h2><button class="quiet" data-close aria-label="Close accessibility settings">✕</button></div>
+  <div id="prefSample" class="reading">The quiz is on Friday.</div>
+  <div class="options">
+    <label>Theme<select id="theme"><option value="auto">Match device</option><option value="light" selected>Light</option><option value="dark">Dark</option><option value="contrast">Yellow on black</option><option value="mono">White on black</option><option value="cyan">Cyan on black</option><option value="yellow">Black on yellow</option><option value="custom">Custom colors</option></select></label>
+    <label>Reading font<select id="font"><option value="system">System</option><option value="atkinson">Atkinson Hyperlegible</option><option value="lexend">Lexend</option><option value="opendyslexic">OpenDyslexic</option><option value="serif">Georgia</option><option value="mono">Monospace</option></select></label>
+  </div>
+  <div id="colors" hidden>
+    <div class="options"><label>Text<input type="color" id="ink" value="#17233a"></label><label>Background<input type="color" id="page" value="#fff9e8"></label></div>
+    <p id="ratio" role="status"></p>
+  </div>
+  <div class="options">
+    <label>Caption size <output for="size"></output><input id="size" type="range" min="14" max="78" value="22"></label>
+    <label>Notes size <output for="noteSize"></output><input id="noteSize" type="range" min="14" max="60" value="19"></label>
+    <label>Line length<select id="measure"><option value="100%">Full width</option><option>45ch</option><option>65ch</option><option>90ch</option></select></label>
+    <label>Key terms<select id="terms"><option value="color">In color</option><option value="bold">Bold</option><option value="off">Plain</option></select></label>
+    <label class="check"><input type="checkbox" id="bold">Bold reading text</label>
+    <label class="check"><input type="checkbox" id="ruled">Lined notebook</label>
+  </div>
+  <details><summary>Spacing</summary><div class="options">
+    <label>Line spacing <output for="leading"></output><input type="range" id="leading" min="1.2" max="3" step=".1" value="1.6"></label>
+    <label>Paragraph spacing <output for="paragraph"></output><input type="range" id="paragraph" min=".5" max="3" step=".1" value="1"></label>
+    <label>Letter spacing <output for="letters"></output><input type="range" id="letters" min="0" max=".2" step=".01" value="0"></label>
+    <label>Word spacing <output for="spaces"></output><input type="range" id="spaces" min="0" max=".5" step=".02" value="0"></label>
+  </div></details>
+  <details><summary>Live reading and keyboard</summary>
+    <label class="check"><input type="checkbox" id="follow" checked>Follow new captions</label>
+    <label class="check"><input type="checkbox" id="hold">Hide interim speech and feed drafts</label>
+    <label class="check"><input type="checkbox" id="previous" checked>Show previous sentence in one line view</label>
+    <label class="check"><input type="checkbox" id="stamps">Show time received</label>
+    <label class="check"><input type="checkbox" id="speakers" checked>Emphasize speaker labels</label>
+    <label class="check"><input type="checkbox" id="markQuestions" checked>Mark questions</label>
+    <label class="check"><input type="checkbox" id="math" checked>Render math</label>
+    <label class="check"><input type="checkbox" id="fade">Fade in new captions</label>
+    <label class="check"><input type="checkbox" id="announce">Announce new captions to screen readers</label>
+    <label class="check"><input type="checkbox" id="keys">Single-key shortcuts outside text fields</label>
+    <p class="hint">1, 2, 3 change view. +, −, 0 change caption size. J jumps to latest. N opens notes, Q opens Ask a Question, A opens Ask AI and S opens accessibility.</p>
+  </details>
+  <div class="row"><button id="reset">Reset preferences</button><button class="primary" data-close>Done</button></div>
+</dialog>
+</body>
+</html>
