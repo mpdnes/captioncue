@@ -11,7 +11,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from . import assistant, questions, signspeak
+from . import assistant, jobs, questions, signspeak
 
 ROOT = Path(__file__).resolve().parent
 FILES = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
@@ -114,10 +114,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('Expected an object.')
             if ai_request:
                 return self.send(assistant.respond(self.path[5:], data))
-            if self.path == '/api/asl':
-                return signspeak.replay(self, data)
-            if self.path in ('/api/translate', '/api/speech'):
-                return questions.respond(self, data, self.path == '/api/speech')
+            if self.path == '/api/progress':
+                return self.send({'stage': jobs.progress(data.get('token'))})
+            if self.path in ('/api/asl', '/api/translate'):
+                with jobs.tracking(self.headers.get('Idempotency-Key')):
+                    if self.path == '/api/asl':
+                        return signspeak.replay(self, data)
+                    return questions.respond(self, data, False)
+            if self.path == '/api/speech':
+                return questions.respond(self, data, True)
             if self.path in ('/api/typewell/start', '/api/typewell/read', '/api/typewell/stop'):
                 return self.send(typewell(self.path.split('/')[-1], data))
             self.send({}, 404)

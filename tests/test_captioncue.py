@@ -2,12 +2,12 @@ import io
 import json
 import os
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 from urllib.error import HTTPError
 
 import av
 
-from captioncue import signspeak
+from captioncue import jobs, signspeak
 from captioncue.__main__ import typewell
 
 
@@ -52,10 +52,11 @@ class CaptionCueTests(unittest.TestCase):
         handler = MagicMock()
         handler.client_address = ('127.0.0.1', 1234)
         handler.headers.get_content_type.return_value = 'application/json'
+        handler.headers.get.side_effect = {'Idempotency-Key': 'request-id'}.get
         signspeak.replay(handler, {'text': 'Hello', 'key': 'tab-key'})
-        generate.assert_called_once_with('Hello', 'tab-key')
+        generate.assert_called_once_with('Hello', 'tab-key', 'request-id', ANY)
         signspeak.replay(handler, {'text': 'Next'})
-        generate.assert_called_with('Next', 'computer-key')
+        generate.assert_called_with('Next', 'computer-key', 'request-id', ANY)
         for invalid in ('bad\nheader', {}, 42, 'x' * 4097):
             with self.assertRaises(ValueError):
                 signspeak.replay(handler, {'text': 'Hello', 'key': invalid})
@@ -65,23 +66,24 @@ class CaptionCueTests(unittest.TestCase):
         with self.assertRaises(signspeak.GenerationError):
             signspeak.browser_video(b'0000ftypisom')
 
-    @patch('captioncue.signspeak.time.sleep')
+    @patch('captioncue.jobs.time.sleep')
     @patch('captioncue.signspeak.urlopen')
-    def test_only_requested_text_is_sent_and_file_get_has_no_key(self, fetch, _sleep):
+    @patch('captioncue.jobs._client.open')
+    def test_only_requested_text_is_sent_and_file_get_has_no_key(self, fetch, download, _sleep):
         video = b'0000ftypisom'
         url = 'https://files.example.test/example.mp4'
         fetch.side_effect = [
             io.BytesIO(b'{"id":"a1","status":"queued"}'),
             io.BytesIO(b'{"id":"a1","status":"in_progress"}'),
             io.BytesIO(json.dumps({'status': 'completed', 'output': {'url': url}}).encode()),
-            io.BytesIO(video)
         ]
+        download.return_value = io.BytesIO(video)
         self.assertEqual(signspeak.generate('Last sentence.', 'test'), video)
         post = fetch.call_args_list[0].args[0]
         self.assertEqual(post.get_header('Authorization'), 'Bearer test')
         self.assertEqual(json.loads(post.data)['input'], {'text': 'Last sentence.'})
-        self.assertEqual(fetch.call_args_list[1].args[0].full_url, signspeak.GENERATIONS + '/a1')
-        self.assertEqual(fetch.call_args.args, (url,))
+        self.assertEqual(fetch.call_args_list[1].args[0].full_url, jobs.ROOT + '/sign/generations/a1')
+        self.assertEqual(download.call_args.args, (url,))
 
     @patch.dict(os.environ, SIGNSPEAK_API_KEY='')
     @patch('captioncue.signspeak.generate')

@@ -1,11 +1,13 @@
 // CaptionCue uses the same rendered transcript for live, pasted and sample captions.
 (() => {
   const video = $('aslVideo');
+  const player = $('signingPlayer');
   const format = !video.canPlayType('video/mp4; codecs="avc1.42E01E"') &&
     video.canPlayType('video/webm; codecs="vp8"') ? 'video/webm' : 'video/mp4';
   const limit = 500;
   const examples = new WeakSet();
   const clips = new Map();
+  const generationIds = new Map();
   const isDemo = () => parts[part] === demoText &&
     (examples.has(book) || book.saved.some(item => item.sample && item.text === demoText));
   let sampleTimer;
@@ -41,8 +43,11 @@
 
   // Record the text boundary on the first edit, without reading or sharing the notes.
   let writingStart = null, writingEnd = null;
+  let editedDuringReplay = false;
+  const watched = new Set();
   const writingOption = $('aslLength').querySelector('[value=writing]');
   $('notes').addEventListener('input', () => {
+    if (writingEnd !== null) editedDuringReplay = true;
     if (writingStart !== null) return;
     writingStart = captionText.length;
     if (samplePending) sampleTimer = setTimeout(finishSample, 1200);
@@ -96,7 +101,8 @@
     if (!videoURL) return;
     video.pause();
     video.hidden = true;
-    $('seek').hidden = $('videoControls').hidden = true;
+    player.hidden = $('expandSigning').hidden = true;
+    enlarge(false);
     video.removeAttribute('src');
     video.load();
     $('aslDownload').hidden = true;
@@ -129,7 +135,7 @@
     $('nextPart').disabled = part >= parts.length - 1;
     $('aslText').textContent = parts[part] || '';
     $('aslPassage').hidden = !passage;
-    $('pane-asl').scrollTop = 0;
+    $('aslDetails').scrollTop = 0;
     if (!request) status(!passage ? 'Connect to a class, paste captions or open a saved highlight.' : '');
     updateActions();
   }
@@ -137,7 +143,12 @@
   $('previousPart').onclick = () => showPart(part - 1);
   $('nextPart').onclick = () => showPart(part + 1);
   function preview(text, origin, row = null) {
+    if (writingEnd !== null) advanceWriting();
     writingEnd = origin === 'While I wrote' ? captionText.length : null;
+    editedDuringReplay = false;
+    watched.clear();
+    $('markCaughtUp').hidden = writingEnd === null;
+    $('markCaughtUp').textContent = text.length > limit ? 'Mark all parts caught up' : 'Mark caught up';
     updateWriting();
     $('rangeRow').hidden = !['While I wrote','Recent captions',''].includes(origin);
     $('writingHint').hidden = $('rangeRow').hidden;
@@ -151,28 +162,47 @@
   }
 
   function recent() {
+    if (writingEnd !== null && $('aslLength').value === 'writing') advanceWriting();
     const text = latest();
     const row = [...transcript.children].reverse().find(el => el.dataset.raw === text);
     preview(text, $('aslLength').value === 'writing' ? 'While I wrote' : 'Recent captions', row);
   }
-  function advanceWriting() {
+  function advanceWriting(markAll = false) {
     if (writingEnd === null) return;
-    // A new caption may arrive during playback. Keep it in the next catch-up.
-    if (captionText.slice(writingStart, writingEnd).trim() === passage) {
-      writingStart = captionText.length > writingEnd ? writingEnd : null;
+    // Only consume a contiguous watched prefix of the unchanged snapshot.
+    const snapshot = captionText.slice(writingStart, writingEnd);
+    if (snapshot.trim() === passage) {
+      let offset = 0;
+      for (let i=0; i<parts.length && (markAll || watched.has(i)); i++) {
+        offset = snapshot.indexOf(parts[i], offset) + parts[i].length;
+      }
+      if (offset && !snapshot.slice(offset).trim()) {
+        writingStart = captionText.length > writingEnd || editedDuringReplay ? writingEnd : null;
+      } else if (offset) {
+        writingStart += offset;
+      }
     }
     writingEnd = null;
-    $('aslLength').value = '2';
+    $('markCaughtUp').hidden = true;
     updateWriting();
   }
 
   function showStage() {
     $('highlights').hidden = true;
     $('pane-asl').hidden = false;
+    $('expandSigning').hidden = player.hidden;
     $('pane-asl').focus();
   }
+  function enlarge(on) {
+    $('panel').classList.toggle('large',on);
+    $('expandSigning').setAttribute('aria-pressed',String(on));
+    $('expandSigning').lastChild.textContent = on ? 'Restore view' : 'Larger view';
+    setOverlay();
+  }
+  $('expandSigning').onclick = () => enlarge(!$('panel').classList.contains('large'));
   function setOverlay() {
-    const modal = !$('panel').hidden && matchMedia('(max-width:820px)').matches;
+    const modal = !$('panel').hidden && ($('panel').classList.contains('large') ||
+      matchMedia('(max-width:820px), (max-height:540px) and (orientation:landscape)').matches);
     for (const el of document.querySelectorAll('header,main>section')) el.inert = modal;
     document.body.classList.toggle('overlay',modal);
   }
@@ -188,16 +218,22 @@
     video.pause();
     markRow(null);
     $('panel').hidden = true;
-    setOverlay();
+    enlarge(false);
     $('catchUp').setAttribute('aria-expanded', 'false');
     advanceWriting();
+    if ($('aslLength').value === 'writing') $('aslLength').value = '2';
     const target = panelOpener === $('writingReplay') && $('writingReplay').hidden ? $('notes') : panelOpener;
     target?.focus({preventScroll:true});
     panelOpener = null;
   }
   $('closePanel').onclick = closePanel;
+  $('markCaughtUp').onclick = () => { advanceWriting(true); closePanel(); };
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !document.querySelector('dialog[open]') && !$('panel').hidden && !document.fullscreenElement) closePanel();
+    if (e.key !== 'Escape' || document.querySelector('dialog[open]') || $('panel').hidden || document.fullscreenElement) return;
+    if ($('panel').classList.contains('large')) {
+      enlarge(false);
+      $('expandSigning').focus();
+    } else closePanel();
   });
 
   async function watch() {
@@ -212,24 +248,32 @@
     request = controller;
     const excerpt = parts[part];
     const demo = isDemo();
-    status(demo || clips.has(excerpt) ? 'Loading ASL…' : 'Sign-Speak is preparing your ASL video…');
+    status(demo || clips.has(excerpt) ? 'Loading ASL…' : '');
     updateActions();
+    let stopProgress;
     try {
       let blob = clips.get(excerpt);
       if (!blob) {
+        if (!demo && !generationIds.has(excerpt)) generationIds.set(excerpt, crypto.randomUUID());
+        if (!demo) stopProgress = trackProgress($('aslProgress'), generationIds.get(excerpt), controller.signal, false);
         const response = demo
           ? await fetch($('demoClip').querySelector('source[type="'+format+'"]').src, {signal:controller.signal})
           : await fetch('/api/asl', {
-              method:'POST', headers:{'Content-Type':'application/json', Accept:format},
+              method:'POST', headers:{'Content-Type':'application/json', Accept:format,
+                'Idempotency-Key':generationIds.get(excerpt)},
               body:JSON.stringify({text:excerpt, key:signingKey || undefined}), signal:controller.signal
             });
         if (!response.ok) {
           const error = await response.json();
-          if (!controller.signal.aborted) status(error.error || 'Could not create the ASL video.');
+          if (!controller.signal.aborted) {
+            if (error.terminal) generationIds.delete(excerpt);
+            status(error.error || 'Could not create the ASL video.');
+          }
           return;
         }
         blob = await response.blob();
         if (controller.signal.aborted) return;
+        generationIds.delete(excerpt);
         // Bound tab memory. Replaying a recent caption should never spend another credit.
         clips.set(excerpt, blob);
         while (clips.size > 8 || [...clips.values()].reduce((n,b) => n+b.size,0) > 64000000) {
@@ -241,7 +285,9 @@
       $('aslDownload').href = videoURL;
       $('aslDownload').hidden = false;
       video.hidden = false;
-      $('seek').hidden = $('videoControls').hidden = false;
+      player.hidden = false;
+      $('expandSigning').hidden = $('pane-asl').hidden;
+      $('aslDetails').scrollTop = 0;
       $('seek').value = 0;
       video.src = videoURL;
       status('');
@@ -253,6 +299,7 @@
     } catch (_) {
       if (!controller.signal.aborted) status('Could not reach the reader. Try again.');
     } finally {
+      stopProgress?.();
       if (request === controller) {
         request = null;
         updateActions();
@@ -271,18 +318,27 @@
   video.onclick = togglePlayback;
   video.onplay = () => { $('playPause').textContent = 'Pause'; };
   video.onpause = () => { $('playPause').textContent = 'Play'; };
-  video.onended = () => { $('playPause').textContent = 'Replay'; };
+  video.onended = () => {
+    $('playPause').textContent = 'Replay';
+    if (writingEnd !== null && video.ended && video.currentSrc === videoURL) watched.add(part);
+  };
   $('aslSpeed').onchange = () => {
     video.defaultPlaybackRate = video.playbackRate = Number($('aslSpeed').value);
   };
   $('aslFull').hidden = !document.fullscreenEnabled && !video.webkitEnterFullscreen;
   $('aslFull').onclick = () => {
-    if (document.fullscreenEnabled) video.requestFullscreen().catch(() => status('Full screen unavailable.'));
+    if (document.fullscreenElement === player) document.exitFullscreen();
+    else if (document.fullscreenEnabled) player.requestFullscreen().catch(() => enlarge(true));
     else video.webkitEnterFullscreen();
   };
-  document.addEventListener('fullscreenchange', () => { video.controls = document.fullscreenElement === video; });
+  document.addEventListener('fullscreenchange', () => {
+    $('aslFull').textContent = document.fullscreenElement === player ? 'Exit full screen' : 'Full screen';
+  });
   video.addEventListener('error', () => {
-    if (videoURL) status('This browser cannot play the video. Download it to watch.');
+    if (videoURL) {
+      enlarge(false);
+      status('This browser cannot play the video. Download it to watch.');
+    }
   });
   transcript.addEventListener('click', event => {
     const button = event.target.closest('.lineActions button');
@@ -316,6 +372,8 @@
   };
   function openHighlights() {
     video.pause();
+    enlarge(false);
+    $('expandSigning').hidden = true;
     $('pane-asl').hidden = true;
     $('highlights').hidden = false;
     $('highlights').focus();
@@ -370,12 +428,13 @@
     updateActions();
   }
 
-  function updateSaved(next, message) {
+  async function updateSaved(next, message) {
     book.saved = next;
     const saved = new Set(next.map(item => item.text));
     for (const row of transcript.children) row.classList.toggle('bookmarked',saved.has(row.dataset.raw));
-    $('saveFeedback').textContent = persist() ? message : 'Only saved in memory. Export to keep your work.';
     showHighlights();
+    const savedHere = await persist();
+    if (book.saved === next) $('saveFeedback').textContent = savedHere ? message : 'Only saved in memory. Export to keep your work.';
   }
 
   function save(text, ranges) {
@@ -403,7 +462,7 @@
     const sel = window.getSelection();
     if (!sel.rangeCount || sel.isCollapsed || !transcript.contains(sel.anchorNode) || !transcript.contains(sel.focusNode)) return;
     const selected = sel.getRangeAt(0);
-    const parts = [], ranges = [];
+    const parts = [], ranges = [], rows = [];
     const elements = transcript.children;
     for (const el of elements) {
       if (!selected.intersectsNode(el) || !el.getClientRects().length) continue;
@@ -415,11 +474,25 @@
       clone.querySelectorAll('.lineActions').forEach(node => node.remove());
       clone.querySelectorAll('.formula').forEach(node => node.replaceWith(node.dataset.source));
       const text = (clone.querySelector('.katex') ? el.dataset.raw : clone.textContent).trim();
-      if (text) { parts.push(text); ranges.push(range); }
+      if (text) {
+        parts.push(text);
+        ranges.push(range);
+        rows.push({el, raw:el.dataset.raw, paragraph:el.dataset.p});
+      }
     }
-    if (parts.length) return {text: parts.join('\n'), ranges};
+    if (parts.length) return {text: parts.join('\n'), ranges, rows};
   }
 
+  function validSelection() {
+    if (selection && selection.rows.some(({el,raw,paragraph},i) =>
+      !el.isConnected || el.dataset.raw !== raw || el.dataset.p !== paragraph || selection.ranges[i].collapsed)) {
+      selection = null;
+      $('selectionTools').hidden = true;
+      window.getSelection().removeAllRanges();
+    }
+    return selection;
+  }
+  document.addEventListener('transcriptrendered', validSelection);
   document.addEventListener('selectionchange', () => {
     if ($('selectionTools').contains(document.activeElement)) return;
     selection = readSelection();
@@ -427,8 +500,9 @@
   });
   $('selectionTools').onmousedown = event => event.preventDefault();
   function useSelection(saveIt) {
-    if (!selection) return;
+    if (!validSelection()) return;
     const {text, ranges} = selection;
+    selection = null;
     window.getSelection().removeAllRanges();
     $('selectionTools').hidden = true;
     openPanel($('catchUp'));
@@ -439,7 +513,7 @@
   $('signSelection').onclick = () => useSelection(false);
   $('askClass').onmousedown = event => { if (selection) event.preventDefault(); };
   $('askSelection').onclick = $('askClass').onclick = () => {
-    const context = selection?.text || '';
+    const context = validSelection()?.text || '';
     selection = null;
     window.getSelection().removeAllRanges();
     $('selectionTools').hidden = true;
@@ -453,6 +527,7 @@
     writingOption.disabled = true;
     $('aslLength').value = '2';
     clips.clear();
+    generationIds.clear();
     $('trySigning').hidden = !examples.has(book);
     closePanel();
     marks.clear();

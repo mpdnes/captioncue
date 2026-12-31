@@ -10,7 +10,7 @@ FILES = [
     'captioncue/__init__.py', 'captioncue/__main__.py', 'captioncue/signspeak.py',
     'captioncue/index.html', 'captioncue/style.css', 'captioncue/app.js', 'captioncue/asl.js',
     'captioncue/reading.js', 'captioncue/study.js', 'captioncue/editor.js',
-    'captioncue/questions.js', 'captioncue/questions.py',
+    'captioncue/questions.js', 'captioncue/questions.py', 'captioncue/jobs.py',
     'captioncue/question.webm', 'captioncue/question.mp4',
     'captioncue/guide.js', 'captioncue/example.mp4', 'captioncue/example.webm',
     'captioncue/assistant.py', 'captionist/class_ai.py',
@@ -51,8 +51,6 @@ def offline_demo():
     for ext in ('mp4', 'webm'):
         for name in ('example.' + ext, 'question.' + ext):
             page = page.replace('/' + name, embed(app / name, 'video/' + ext))
-    page = page.replace('Read live captions alongside your notes. Missed a moment? Watch it in American Sign Language with Sign-Speak.',
-                        'Type a note, catch up in ASL, then try voicing a sample question. No installation or account needed.')
     page = page.replace('Choose a source, then use <strong>ASL</strong> beside any caption to see it signed.',
                         'Try the sample class here. For live captions and new translations, start the full app.')
     inline = ''.join('<script>' + (app / name).read_text(encoding='utf8') + '\n</script>' for name in scripts)

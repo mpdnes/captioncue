@@ -200,7 +200,9 @@ async function requestAI(action, auto = false) {
       state.covered = data.lines;
       book.ai = result;
       refreshStudy();
-      aiStatus(!persist() ? 'Storage full. Export your notes.' : data.lines.length < lines.length
+      const savedHere = await persist();
+      if (controller.signal.aborted) return;
+      aiStatus(!savedHere ? 'Could not save. Export your notes.' : data.lines.length < lines.length
         ? 'More captions available. Update again to continue.' : 'AI notes saved in this browser.');
     }
   } catch (error) {

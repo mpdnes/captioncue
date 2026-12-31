@@ -8,6 +8,51 @@ function make(tag, className, text) {
   return node;
 }
 
+// Only the local server polls Sign-Speak. This timer reports elapsed time, not an ETA.
+function trackProgress(element, token, signal, translating) {
+  const labels = {
+    preparing: translating ? 'Preparing recording' : 'Preparing captions',
+    sending: translating ? 'Sending video to IRIS 5' : 'Sending captions to Sign-Speak',
+    resuming: 'Resuming Sign-Speak job',
+    queued: 'Queued at Sign-Speak',
+    in_progress: translating ? 'IRIS 5 is translating' : 'Sign-Speak is creating ASL',
+    downloading: 'Downloading ASL video',
+    converting: 'Preparing video for playback'
+  };
+  const label = make('span'), clock = make('span');
+  label.setAttribute('role','status');
+  clock.setAttribute('role','timer');
+  element.replaceChildren(label, clock);
+  element.hidden = false;
+  label.textContent = labels.preparing;
+  const started = performance.now(), poll = new AbortController();
+  let waiting = false;
+  const tick = async () => {
+    const seconds = Math.floor((performance.now()-started)/1000);
+    clock.textContent = Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+    if (waiting || !seconds) return;
+    waiting = true;
+    try {
+      const response = await fetch('/api/progress', {method:'POST',signal:poll.signal,
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({token})});
+      const {stage} = await response.json();
+      if (labels[stage] && label.textContent !== labels[stage]) label.textContent = labels[stage];
+    } catch { /* A missed status update must not interrupt the translation. */ }
+    finally { waiting = false; }
+  };
+  tick();
+  const timer = setInterval(tick,1000);
+  function stop() {
+    clearInterval(timer);
+    poll.abort();
+    signal.removeEventListener('abort',stop);
+    if (element.firstChild === label) element.hidden = true;
+  }
+  signal.addEventListener('abort',stop,{once:true});
+  element.scrollIntoView({block:'nearest'});
+  return stop;
+}
+
 function download(text, name) {
   const link = make('a');
   link.href = URL.createObjectURL(new Blob([text], {type:'text/plain;charset=utf-8'}));
@@ -19,44 +64,141 @@ function download(text, name) {
 function blank() {
   return {id: crypto.randomUUID(), title:'', notes:'', saved:[], date:Date.now()};
 }
+// Compare against the version this tab actually opened, including legacy notebooks.
+const stored = new WeakMap();
+function readBooks() {
+  const raw = localStorage.getItem('cue.books');
+  const list = raw === null ? [] : JSON.parse(raw);
+  if (!Array.isArray(list) || list.some(b => !b?.id || typeof b.title !== 'string' ||
+      typeof b.notes !== 'string' || !Array.isArray(b.saved))) throw new Error('Invalid notebook data');
+  for (const item of list) stored.set(item, JSON.stringify(item));
+  return list;
+}
 let books, book;
 try {
-  books = JSON.parse(localStorage.getItem('cue.books')) || [];
-  book = books.find(b => b.id === localStorage.getItem('cue.current'));
+  books = readBooks();
+  book = books.find(b => b.id === sessionStorage.getItem('cue.current')) ||
+    books.find(b => b.id === localStorage.getItem('cue.current'));
 } catch (_) { books = []; }
 if (!books.length) books.push(blank());
 book ||= books[0];
 
-function persist() {
+function nameOf(b) { return (b.title.trim() || 'Untitled notebook') + (b.copy ? ' (copy)' : ''); }
+function rememberBook() {
+  try { sessionStorage.setItem('cue.current', book.id); } catch {}
+  try { localStorage.setItem('cue.current', book.id); } catch {}
+}
+function bookOptions() {
+  $('books').replaceChildren(...books.map(b => new Option(nameOf(b), b.id)));
+  $('books').value = book.id;
+}
+function syncBooks(latest) {
+  // Leave the open editor, its transcript and any unsaved work untouched.
+  const byId = new Map(books.map(b => [b.id,b]));
+  const merged = latest.map(remote => {
+    const local = byId.get(remote.id);
+    byId.delete(remote.id);
+    if (!local) return remote;
+    if (local === book || stored.get(local) !== JSON.stringify(local) ||
+        stored.get(local) === stored.get(remote)) return local;
+    return remote;
+  });
+  const pending = [...byId.values()].filter(b => b === book || stored.get(b) !== JSON.stringify(b));
+  books = [...pending, ...merged];
+  bookOptions();
+}
+function checkForChanges() {
   try {
-    localStorage.setItem('cue.books', JSON.stringify(books));
-    localStorage.setItem('cue.current', book.id);
-    $('saveState').textContent = 'Saved in this browser';
+    const latest = readBooks();
+    const remote = latest.find(b => b.id === book.id);
+    if (stored.has(book) && stored.get(remote) !== stored.get(book)) {
+      $('saveState').textContent = 'Changed in another tab. Your next edit will save a copy.';
+    }
+    syncBooks(latest);
+  } catch {
+    $('saveState').textContent = 'Cannot read saved notebooks. Export to keep your work.';
+  }
+}
+window.addEventListener('storage', e => {
+  if (e.key === 'cue.books' || e.key === null) checkForChanges();
+});
+
+// A navigation can cancel an outstanding Web Lock before its callback runs.
+const pendingSaves = new Set();
+window.addEventListener('pagehide', () => {
+  for (const save of pendingSaves) {
+    try { save(); } catch { /* Leave inaccessible storage untouched. */ }
+  }
+});
+async function persist(removed = null) {
+  const target = book;
+  const save = () => {
+    if (!pendingSaves.delete(save)) return true;
+    const latest = readBooks();
+    const index = latest.findIndex(b => b.id === target.id);
+    const changed = stored.get(target) !== JSON.stringify(target);
+    const conflict = stored.has(target) && stored.get(latest[index]) !== stored.get(target);
+    let message = 'Saved in this browser';
+    const saved = conflict && changed ? {...target, id:crypto.randomUUID(), copy:true} : target;
+    if (changed) {
+      if (index < 0 || conflict) latest.unshift(saved);
+      else latest[index] = saved;
+    }
+    const deleted = removed && removeIfUnchanged(latest, removed);
+    if (changed || deleted) localStorage.setItem('cue.books', JSON.stringify(latest));
+    if (saved !== target) {
+      if (transcripts.has(target.id)) transcripts.set(saved.id, transcripts.get(target.id));
+      Object.assign(target, saved);
+      message = 'Changed in another tab. Your edits were saved as a copy.';
+    } else if (conflict) {
+      message = 'Changed in another tab. Your next edit will save a copy.';
+    } else if (removed && !deleted) {
+      message = 'Another tab changed that notebook. Its latest version was kept.';
+    }
+    if (changed) stored.set(target, JSON.stringify(target));
+    if (conflict || removed || !changed) syncBooks(latest);
+    if (target === book) {
+      if (saved !== target) rememberBook();
+      $('saveState').textContent = message;
+    }
     return true;
-  } catch (_) {
-    $('saveState').textContent = 'Storage unavailable. Export to keep your work.';
+  };
+  pendingSaves.add(save);
+  $('saveState').textContent = 'Saving…';
+  try {
+    return navigator.locks ? await navigator.locks.request('cue.books', save) : save();
+  } catch {
+    pendingSaves.delete(save);
+    if (target === book) $('saveState').textContent = 'Storage unavailable. Export to keep your work.';
     return false;
   }
 }
-function nameOf(b) { return b.title.trim() || 'Untitled notebook'; }
+function removeIfUnchanged(latest, removed) {
+  const index = latest.findIndex(b => b.id === removed.id);
+  if (index < 0 || stored.get(latest[index]) !== stored.get(removed)) return false;
+  latest.splice(index, 1);
+  return true;
+}
 // Unsaved transcripts stay in memory while moving between notebooks in this tab.
 const transcripts = new Map();
 let lines = [];
-function showBook(next) {
+function showBook(next, keepSource = false, removed = null) {
   if (books.includes(book)) transcripts.set(book.id, {captionText, lines});
   else transcripts.delete(book.id);
-  stopSource();
+  if (!keepSource) stopSource();
+  for (const id of ['pasteText','file','link','feed']) $(id).value = '';
   book = next;
+  // A reload immediately after switching should reopen the selected notebook.
+  rememberBook();
   $('title').value = book.title;
   $('notes').value = book.notes;
   $('date').textContent = new Date(book.date).toLocaleDateString([], {month:'long', day:'numeric', year:'numeric'});
-  $('books').replaceChildren(...books.map(b => new Option(nameOf(b), b.id)));
-  $('books').value = book.id;
+  bookOptions();
   lines = transcripts.get(book.id)?.lines || [];
   setCaptions(transcripts.get(book.id)?.captionText || '', '', true);
   $('sourceStatus').textContent = captionText ? 'Reviewing captions' : 'No source connected';
   document.dispatchEvent(new Event('bookchange'));
-  persist();
+  persist(removed);
 }
 $('newBook').onclick = () => {
   books.unshift(blank());
@@ -68,7 +210,7 @@ $('deleteBook').onclick = () => {
   if (!confirm('Delete this notebook, its notes and all its highlights?')) return;
   books = books.filter(b => b !== book);
   if (!books.length) books.push(blank());
-  showBook(books[0]);
+  showBook(books[0], false, book);
 };
 $('title').oninput = () => {
   book.title = $('title').value;
@@ -118,8 +260,10 @@ function parseCaptions(text) {
     const lines = block.split('\n');
     const timing = lines.findIndex(line => line.includes('-->'));
     if (timing < 0) return [];
-    return lines.slice(timing + 1).join(' ').replace(/<v ([^>]+)>/g, '$1: ')
-      .replace(/<[^>]+>/g, '').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+    return lines.slice(timing + 1).join(' ')
+      .replace(/<v(?:\.[\w-]+)*\s+([^<>]+)>/gi, '$1: ')
+      .replace(/<\/?(?:b|i|u|ruby|rt|c|v|lang)(?:\.[\w-]+)*>|<lang\s+[\w-]+>|<\/?font(?:\s+[^<>]*)?>|<(?:\d+:)?\d{2}:\d{2}\.\d{3}>/gi, '')
+      .replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
   }).join('\n');
 }
 const demoText = 'The quiz is on Friday.';
@@ -132,7 +276,6 @@ function finishSample() {
 $('sampleClass').onclick = () => {
   append('Today we’re looking at how plants turn light into energy.\nLeaves take in carbon dioxide through tiny openings. Roots absorb water from the soil.\nDuring photosynthesis, plants use sunlight to make sugar. Oxygen is released into the air. Bring your lab notebook tomorrow.');
   samplePending = true;
-  if (book.notes) finishSample();
   document.dispatchEvent(new Event('sampleloaded'));
   $('sourceStatus').textContent = 'Sample class · Biology';
 };
@@ -193,11 +336,11 @@ function liveFeed(source) {
     if (active !== source || typeof event.data !== 'string') return;
     let data = event.data;
     try { data = JSON.parse(data); } catch (_) {}
-    if (typeof data === 'string') append(data);
-    else if (typeof data?.text === 'string') {
+    if (typeof data?.text === 'string') {
       if (data.final === false) setCaptions(captionText, data.text);
       else append(data.text);
-    }
+    } else if (typeof data === 'string') append(data);
+    else if (data === null || typeof data !== 'object') append(event.data);
   };
   stream.onerror = () => {
     if (active === source) stopSource('Feed unavailable. Check the URL and browser access.');
@@ -217,8 +360,10 @@ async function typewell(source) {
   if (!$('sources').open && active === source) stopSource();
   $('link').value = '';
   let timer, number;
+  const change = $('classChange');
   source.close = () => {
     clearTimeout(timer);
+    if (change.open) change.close('stop');
     call('stop', session).catch(() => {});
   };
   if (active !== source) return source.close();
@@ -227,7 +372,27 @@ async function typewell(source) {
     try {
       const data = await call('read', session);
       if (active !== source) return;
-      if (number && number !== data.classNumber) prefix = captionText;
+      if (number !== undefined && number !== data.classNumber) {
+        // Hold the first snapshot outside the notebook until the student chooses.
+        pauseAI();
+        $('sourceStatus').textContent = 'New TypeWell class · Waiting for your choice';
+        // Keep camera and speech controls accessible during an active question.
+        if ($('questionMode').open) {
+          await new Promise(resolve => $('questionMode').addEventListener('close', resolve, {once:true}));
+          if (active !== source) return;
+        }
+        change.returnValue = 'stop';
+        change.showModal();
+        await new Promise(resolve => change.addEventListener('close', resolve, {once:true}));
+        if (active !== source) return;
+        if (change.returnValue === 'new') {
+          books.unshift(blank());
+          showBook(books[0], true);
+        } else if (change.returnValue !== 'continue') {
+          return stopSource();
+        }
+        prefix = captionText;
+      }
       number = data.classNumber;
       $('sourceStatus').textContent = data.status;
       setCaptions([prefix, data.text].filter(Boolean).join('\n'));

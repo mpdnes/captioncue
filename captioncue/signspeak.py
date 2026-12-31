@@ -1,15 +1,15 @@
 """On-demand English caption excerpts to ASL. No transcript or video cache on disk."""
 import io
-import json
 import os
 import threading
 import time
 from http.client import HTTPException
 from urllib.error import HTTPError
-from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import urlopen
 
-GENERATIONS = 'https://api.sign-speak.com/v1/sign/generations'
+from . import jobs
+
 MAX_CHARS = 500
 MAX_BYTES = 64 * 1024 * 1024
 _lock = threading.Lock()
@@ -20,7 +20,7 @@ class GenerationError(Exception):
     pass
 
 
-def browser_video(video, webm=False):
+def browser_video(video, webm=False, deadline=None):
     """Convert Sign-Speak's H.264 4:4:4 to 4:2:0 without writing class media to disk."""
     try:
         import av
@@ -41,6 +41,8 @@ def browser_video(video, webm=False):
             else:
                 out.options = {'profile': 'baseline', 'preset': 'veryfast', 'crf': '18'}
             for frame in source.decode(track):
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise TimeoutError()
                 converted = frame.reformat(format='yuv420p')
                 converted.pict_type = 0
                 target.mux(out.encode(converted))
@@ -52,31 +54,20 @@ def browser_video(video, webm=False):
     return result.getvalue()
 
 
-def _job(key, path='', body=None):
-    headers = {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}
-    request = Request(GENERATIONS + path, body, headers)
-    with urlopen(request, timeout=15) as response:
-        return json.load(response)
-
-
-def generate(text, key):
-    body = json.dumps({'model': 'slg.3.md', 'avatar': 'default-female',
-                       'input': {'text': text}}).encode()
-    job = _job(key, body=body)
-    deadline = time.monotonic() + 80
-    while job['status'] in ('queued', 'in_progress'):
-        if time.monotonic() >= deadline:
-            raise GenerationError('Signing took too long. Try a shorter passage.')
-        time.sleep(1.5)
-        job = _job(key, '/' + quote(job['id'], safe=''))
+def generate(text, key, token=None, deadline=None):
+    if deadline is None:
+        deadline = time.monotonic() + 90
+    payload = {'model': 'slg.3.md', 'avatar': 'default-female', 'input': {'text': text}}
+    job = jobs.run(key, '/sign/generations', payload, token, deadline - 10, interval=1.5)
     if job['status'] != 'completed':
-        raise GenerationError('Sign-Speak could not sign this passage. Try a shorter selection.')
+        raise jobs.FailedJob('Sign-Speak could not sign this passage. Try a shorter selection.')
 
     # The short-lived file URL needs no API credentials. Never forward the bearer header.
     url = job['output']['url']
     if urlsplit(url).scheme != 'https':
         raise GenerationError('Invalid Sign-Speak video link.')
-    with urlopen(url, timeout=35) as response:
+    jobs.report(token, 'downloading')
+    with urlopen(url, timeout=jobs.remaining(deadline, 35)) as response:
         video = response.read(MAX_BYTES + 1)
     if len(video) > MAX_BYTES:
         raise GenerationError('Video is too large. Select a shorter passage.')
@@ -111,15 +102,23 @@ def replay(handler, data):
         _active.add(user)
     try:
         webm = handler.headers.get('Accept') == 'video/webm'
-        video = browser_video(generate(text.strip(), key), webm)
+        deadline = time.monotonic() + 90
+        token = handler.headers.get('Idempotency-Key')
+        source = generate(text.strip(), key, token, deadline)
+        jobs.report(token, 'converting')
+        video = browser_video(source, webm, deadline)
     except HTTPError as error:
         if error.code == 429:
             return handler.send(dict(error='Sign-Speak usage limit reached. Try again later.'), 429)
         if error.code in (401, 403):
             return handler.send(dict(error='Check your Sign-Speak v1 API access.'), 503)
         return handler.send(dict(error='Sign-Speak could not process this passage.'), 502)
+    except jobs.FailedJob as error:
+        return handler.send(dict(error=str(error), terminal=True), 502)
     except GenerationError as error:
         return handler.send(dict(error=str(error)), 502)
+    except TimeoutError:
+        return handler.send(dict(error='Signing took too long. Retry this passage to resume.'), 504)
     except (OSError, HTTPException, ValueError, KeyError, TypeError):
         return handler.send(dict(error='Could not retrieve the ASL video. Try again.'), 502)
     finally:

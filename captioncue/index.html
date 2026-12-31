@@ -69,8 +69,28 @@
     </footer>
   </section>
   <aside id="panel" aria-label="ASL and highlights" hidden>
-    <div class="row"><b data-icon="hand">Sign-Speak ASL</b><button class="quiet" id="closePanel" aria-label="Close ASL and highlights">✕</button></div>
+    <div class="row">
+      <b data-icon="hand">Sign-Speak ASL</b>
+      <button id="expandSigning" data-icon="expand" aria-pressed="false" hidden>Larger view</button>
+      <button class="quiet" id="closePanel" aria-label="Close ASL and highlights">✕</button>
+    </div>
     <div id="pane-asl" tabindex="-1">
+    <div id="signingPlayer" hidden>
+      <video id="aslVideo" hidden playsinline muted aria-label="ASL translation of the selected passage"></video>
+      <input type="range" id="seek" min="0" max="1" step=".01" value="0" aria-label="Seek in ASL video">
+      <div id="videoControls" class="asl-row">
+        <button id="playPause">Play</button>
+        <select aria-label="Signing speed" id="aslSpeed">
+          <option value="0.5">0.5×</option>
+          <option value="0.75">0.75×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.25">1.25×</option>
+          <option value="1.5">1.5×</option>
+        </select>
+        <button id="aslFull">Full screen</button>
+      </div>
+    </div>
+    <div id="aslDetails">
     <div class="asl-row" id="rangeRow">
       <h2>Catch up</h2>
       <select id="aslLength" aria-label="Recent captions to replay">
@@ -80,19 +100,7 @@
         <option value="4">Last 4 sentences</option>
       </select>
     </div>
-    <video id="aslVideo" hidden playsinline muted aria-label="ASL translation of the passage below"></video>
-    <input type="range" id="seek" min="0" max="1" step=".01" value="0" hidden aria-label="Seek in ASL video">
-    <div id="videoControls" class="asl-row" hidden>
-      <button id="playPause">Play</button>
-      <select aria-label="Signing speed" id="aslSpeed">
-        <option value="0.5">0.5×</option>
-        <option value="0.75">0.75×</option>
-        <option value="1" selected>1×</option>
-        <option value="1.25">1.25×</option>
-        <option value="1.5">1.5×</option>
-      </select>
-      <button id="aslFull">Full screen</button>
-    </div>
+    <div id="aslProgress" class="jobProgress" hidden></div>
     <p id="aslStatus" role="status" hidden></p>
     <div class="asl-row" id="parts" hidden>
       <button id="previousPart">Previous</button>
@@ -105,17 +113,19 @@
     </div>
     <div class="asl-row">
       <button class="primary" id="aslPlay" hidden>Watch in ASL</button>
+      <button id="markCaughtUp" hidden>Mark caught up</button>
       <button id="aslSave" hidden>Save highlight</button>
       <a id="aslDownload" download="CaptionCue-ASL.mp4" hidden>Download video</a>
     </div>
     <button id="aslLatest" hidden>Use latest captions</button>
     <p class="hint" id="demoHint" hidden>Sample video from Sign-Speak · Plays offline</p>
-    <p class="hint" id="writingHint">While I wrote includes captions received since you started typing notes.</p>
+    <p class="hint" id="writingHint">While I wrote keeps unfinished parts for your next catch-up. Mark caught up clears this preview, including all its parts.</p>
     <p id="aslInfo" class="hint">Watch in ASL sends this text to Sign-Speak. Only share authorized captions. Signing may contain errors. Results stay with Sign-Speak for 30 days.</p>
     <button class="quiet" id="panelSettings" data-icon="sliders">Sign-Speak settings</button>
     <label class="hint auto"><input type="checkbox" id="aslAuto" autocomplete="off">Send directly to Sign-Speak when I press ASL or Catch up in this notebook</label>
     <p role="status" id="saveFeedback"></p>
     <button id="showHighlights" class="quiet" data-icon="bookmark">View highlights</button>
+    </div>
     </div>
     <div id="highlights" tabindex="-1" hidden>
     <div class="asl-row" id="savedHead">
@@ -209,12 +219,14 @@
         <button id="translateVideo" class="primary" hidden>Translate with IRIS 5</button>
         <button id="tryQuestion" data-icon="play">Try example</button>
       </div>
+      <div id="questionProgress" class="jobProgress" hidden></div>
       <p class="hint" id="voicePrivacy">Video only, up to 45 seconds. Translate sends the clip and context to Sign-Speak. Results stay there for 30 days. Fees may apply.</p>
       <button class="quiet" id="questionSettings">Sign-Speak settings</button>
     </div>
     <div id="voiceReview">
       <label for="spokenText">Your question</label>
       <textarea class="reading" id="spokenText" rows="4" maxlength="4096" autocomplete="off" placeholder="Review the English translation here or type a question…"></textarea>
+      <button id="restoreQuestion" class="quiet" hidden>Restore typed draft</button>
       <p class="hint">Check the wording before speaking. You can edit any part.</p>
       <label for="voiceChoice">Voice</label>
       <select id="voiceChoice">
@@ -244,12 +256,18 @@
     <div id="guideCopy">
       <div class="kicker" id="guideStep">Welcome to CaptionCue</div>
       <h2 id="guideTitle" tabindex="-1">Take notes.<br>Catch up in <span>ASL.</span></h2>
-      <p id="guideText">Read live captions alongside your notes. Missed a moment? Watch it in American Sign Language with Sign-Speak.</p>
+      <p id="guideText">Watch missed captions in ASL. Sign a question with IRIS 5, check the English, then speak it aloud.</p>
       <div class="actions" id="introActions">
         <button class="primary" id="begin">Set up my notebook <span aria-hidden="true">→</span></button>
         <button id="startTour" data-icon="tour">Take a tour</button>
       </div>
-      <button class="quiet" id="trySample" data-icon="play">Try a sample class · No key needed</button>
+      <div id="guideExamples">
+        <div class="actions">
+          <button id="trySample" data-icon="play">Try a sample class</button>
+          <button id="guideQuestion" data-icon="speak" aria-haspopup="dialog">Try a signed question</button>
+        </div>
+        <p class="hint">Both examples work without a camera or API key.</p>
+      </div>
       <div class="actions" id="tourActions" hidden>
         <button id="tourBack">Back</button>
         <button class="primary" id="tourNext">Next</button>
@@ -274,6 +292,12 @@
           <p>Bring your lab notebook tomorrow.</p>
           <p><span id="quiz">The quiz is on Friday.</span></p>
           <button id="demoSave" data-icon="bookmark" aria-pressed="false">Save highlight</button>
+        </div>
+        <div id="demoQuestion" hidden>
+          <h3 data-icon="speak">Ask a Question</h3>
+          <p class="hint">Selected caption</p>
+          <p>The quiz is on Friday.</p>
+          <button id="tourQuestion" class="primary" data-icon="play" aria-haspopup="dialog">Watch a signed question</button>
         </div>
         <div id="demoNotes" hidden>
           <h3 data-icon="pen">My notes</h3>
@@ -313,6 +337,15 @@
     <p class="hint">A tab key takes priority until you clear it or reload. Only share authorized captions. Sign-Speak keeps results for 30 days. Fees may apply.</p>
     <label class="check"><input type="checkbox" id="quickSign" autocomplete="off">Send directly when I press ASL or Catch up in this notebook</label>
     <div class="row"><button type="button" id="backSource" class="quiet">Back</button><button class="primary" id="nextSign">Continue</button></div>
+  </form>
+</dialog>
+<dialog id="classChange" aria-labelledby="classChangeTitle">
+  <h2 id="classChangeTitle">A new TypeWell class has started</h2>
+  <p>AI auto-update is off. Choose where to put the new captions. Continuing here combines both classes in this notebook.</p>
+  <form method="dialog" class="row">
+    <button class="primary" value="new" autofocus>Start new notebook</button>
+    <button value="continue">Continue here</button>
+    <button value="stop">Disconnect</button>
   </form>
 </dialog>
 <dialog id="sources" aria-labelledby="sourceHeading">

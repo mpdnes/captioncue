@@ -10,7 +10,8 @@ let signingKey = '';
     ['demoSigning','Read it or watch it.', 'Bring in captions from a microphone, reader link, live feed or transcript. Choose ASL beside a caption to review it with Sign-Speak. Try the play button.'],
     ['demoNotes','Catch up while you write.', 'Type in My notes. A count shows how many captions arrived while you wrote. Press Catch up in ASL beside the count to review just those captions.'],
     ['demoMark','Keep the important parts.', 'Select any words or bookmark a whole caption. Open Highlights to see them again, even after class. Export before you reload to keep the full transcript.'],
-    ['demoRead','Make it yours.', 'Change the font, spacing, colors and caption size. To speak to the class, select a caption or choose Ask a Question. Sign with your camera, review the English and speak aloud.']
+    ['demoQuestion','Ask in ASL.', 'Choose Ask a Question or select a caption to give IRIS 5 context. Watch the example, edit the English and choose whether to speak it aloud.'],
+    ['demoRead','Make it yours.', 'Change the font, spacing, colors and caption size. Preview your choices before you return to class.']
   ];
   let index = -1, firstVisit = true, source = '', standalone = false;
   try { firstVisit = !localStorage.getItem('cue.welcome'); } catch {}
@@ -27,7 +28,7 @@ let signingKey = '';
     if (step) $('guideTitle').textContent = step[1];
     else $('guideTitle').innerHTML = intro;
     $('guideText').textContent = step ? step[2] : subtitle;
-    $('introActions').hidden = $('trySample').hidden = !!step;
+    $('introActions').hidden = $('guideExamples').hidden = !!step;
     $('tourActions').hidden = !step;
     $('tourNext').textContent = n === steps.length-1 ? (offlineDemo ? 'Try sample class' : 'Set up notebook') : 'Next';
     $('skipGuide').textContent = firstVisit ? (offlineDemo ? 'Open notebook' : 'Skip setup') : 'Back to notebook';
@@ -48,6 +49,11 @@ let signingKey = '';
   }
   clip.onplay = clip.onpause = clipControl;
   $('demoPlay').onclick = clip.onclick = () => clip.paused ? playDemo() : clip.pause();
+  $('guideQuestion').onclick = $('tourQuestion').onclick = () => {
+    clip.pause();
+    openQuestion(demoText);
+    $('tryQuestion').click();
+  };
   $('demoSave').onclick = () => {
     const on = $('quiz').classList.toggle('marked');
     $('demoSave').setAttribute('aria-pressed',String(on));
@@ -149,8 +155,7 @@ let signingKey = '';
   });
   if (offlineDemo) {
     $('trySample').className = 'primary';
-    $('trySample').lastChild.textContent = 'Try a sample class';
-    $('introActions').prepend($('trySample'));
+    $('introActions').before($('guideExamples'));
     $('aslInfo').textContent = 'This offline demo includes ASL for “The quiz is on Friday.” Run the full app with a Sign-Speak key to translate any passage.';
     $('ask').disabled = true;
     $('math').disabled = true;

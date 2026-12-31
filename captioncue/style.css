@@ -64,7 +64,7 @@ section { padding:0; border-radius:16px; box-shadow:0 4px 16px #11285607 }
 #panel b { display:flex; align-items:center; gap:8px; font:700 18px Lexend,sans-serif; color:var(--accent) }
 #panelSettings { padding:4px 0 }
 #panel:has(#aslVideo:not([hidden])) #aslInfo { display:none }
-#videoControls { justify-content:space-between }
+#videoControls { justify-content:center; flex-wrap:nowrap; gap:clamp(4px,1vw,12px) }
 .row { justify-content:space-between }
 .hint,time,#saveFeedback,.meta,.check { color:var(--muted); font-size:14px }
 button.quiet { color:var(--muted) }
@@ -116,7 +116,8 @@ h1 svg { color:var(--accent) }
 #shortcuts svg { color:var(--accent) }
 #shortcuts button::after { content:'›'; margin-left:auto; font-size:20px; color:var(--muted) }
 #sampleClass { background:transparent }
-#transcript,#pane-asl { overflow:auto; overflow-wrap:anywhere; flex:1; min-height:150px; padding:4px; scrollbar-gutter:stable }
+#transcript,#aslDetails { overflow:auto; overflow-wrap:anywhere; flex:1; padding:4px; scrollbar-gutter:stable }
+#transcript { min-height:150px }
 .reading,#notes,#aslText,#savedList p { font-family:var(--font); font-size:var(--noteSize); font-weight:var(--weight); line-height:var(--leading); word-spacing:var(--spaces); letter-spacing:var(--letters); overflow-wrap:anywhere }
 #transcript,#prefSample,#aslText,#savedList p { font-size:var(--size) }
 #transcript { padding:0 clamp(12px,1.2vw,26px) 8px; container-type:inline-size }
@@ -153,10 +154,32 @@ h1 svg { color:var(--accent) }
 #selectionTools { padding:8px 16px; background:var(--soft) }
 ::highlight(cue) { background:#ffe27f; color:#141022 }
 #panel { flex:1.04; padding:16px; border:2px solid var(--accent) }
-#panel>.row { padding-bottom:8px; border-bottom:1px solid var(--line); margin-bottom:12px }
+#panel>.row { padding-bottom:8px; border-bottom:1px solid var(--line); margin-bottom:8px; gap:4px; flex-wrap:nowrap }
+#panel>.row b { margin-right:auto }
+#expandSigning { font-size:15px; padding:6px 9px; color:var(--accent) }
+#closePanel { flex:none }
+#pane-asl { display:flex; flex:1; flex-direction:column; min-height:0 }
+#signingPlayer { display:flex; flex-direction:column; max-height:63%; flex:none; padding:4px 4px 8px; background:var(--surface); border-bottom:1px solid var(--line) }
+#signingPlayer>* { flex:none }
+#signingPlayer #aslVideo { width:100%; min-height:0; flex:1 1 auto; object-fit:contain; display:block; border-radius:12px; background:black }
+#panel.large { position:fixed; inset:0; width:100%; height:100dvh; z-index:2; border:0; border-radius:0; padding:12px }
+#panel.large #aslDetails { display:none }
+#panel.large #signingPlayer,#signingPlayer:fullscreen { flex:1; min-height:0; max-height:none; border:0 }
+#signingPlayer:fullscreen { padding:12px }
+#panel.large #aslVideo,#signingPlayer:fullscreen #aslVideo { height:0; border-radius:6px }
+#panel.large #seek,#signingPlayer:fullscreen #seek { max-width:820px; align-self:center }
 .asl-row :is(h2,h3) { margin-right:auto }
-#aslVideo { width:100%; display:block; border-radius:12px; background:black; margin:12px 0 }
 #aslStatus,#aslPassage { border-radius:12px; padding:12px; margin:14px 0; background:var(--soft) }
+.jobProgress {
+  display:flex; align-items:center; gap:10px; margin:12px 0; padding:12px;
+  background:var(--soft); color:var(--accent); border-radius:12px; font-weight:700;
+}
+.jobProgress::before { content:""; flex:none; width:13px; height:13px; border:3px solid; border-right-color:transparent; border-radius:50% }
+.jobProgress [role=timer] { margin-left:auto; font-variant-numeric:tabular-nums }
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes working { to { transform:rotate(1turn) } }
+  .jobProgress::before { animation:working 1s linear infinite }
+}
 #aslText { margin:4px 0 }
 #aslLatest,#writingHint,#aslInfo,#savedHint { margin-top:12px }
 .auto { display:flex; gap:8px; margin-top:10px }
@@ -165,8 +188,12 @@ h1 svg { color:var(--accent) }
 #demoHint,#saveFeedback:not(:empty) { margin-top:12px; color:var(--accent); font-weight:700 }
 #showHighlights { margin-top:10px; padding-inline:0; width:100%; border-top:1px solid var(--line); border-radius:0 }
 #seek { margin:0; display:block }
-#aslVideo:not(:fullscreen) { max-height:47dvh; margin:4px 0 0; object-fit:contain }
-#videoControls button,#videoControls select { padding:6px 9px; font-size:15px }
+#videoControls button,#videoControls select { padding:6px 8px; font-size:15px; min-height:44px }
+@media(max-width:390px) {
+  #expandSigning svg,#panel>.row b svg { display:none }
+  #panel>.row b,#expandSigning { font-size:14px }
+  #videoControls button,#videoControls select { padding-inline:5px; font-size:14px }
+}
 body.overlay { overflow:hidden }
 body.overlay main::before { position:fixed; inset:0; z-index:1; content:""; background:#09272466 }
 
@@ -309,7 +336,11 @@ summary { cursor:pointer; font-weight:650 }
 .actions { margin-top:32px }
 .actions button { padding:14px 22px; font-size:18px; min-height:56px }
 .actions .primary { gap:14px }
-#trySample.quiet { padding-inline:0; margin-top:15px; color:var(--accent); font-size:17px }
+#guideExamples .actions { margin-top:20px; gap:10px }
+#guideExamples button { font-size:16px; padding:10px 13px; min-height:46px }
+#guideExamples button:not(.primary) { color:var(--accent); border-color:var(--accent) }
+#guideExamples p { margin-top:10px }
+#guideExamples + #introActions { margin-top:16px }
 .example { position:relative; isolation:isolate; width:100%; max-width:510px; margin:auto }
 .example::before { position:absolute; content:""; inset:-4% -2%; background:color-mix(in srgb,var(--soft) 80%,var(--accent)); transform:rotate(6deg); border-radius:32px; z-index:-1 }
 .exampleCard { background:var(--surface); border-radius:24px; border:1px solid var(--line); padding:14px; box-shadow:0 16px 36px #143c3412 }
@@ -357,7 +388,8 @@ summary { cursor:pointer; font-weight:650 }
   #guideText { font-size:18px }
   .actions { margin-top:18px }
   .actions button { min-height:46px; flex:auto }
-  #trySample.quiet { margin-top:4px }
+  #guideExamples .actions { margin-top:12px; gap:8px }
+  #guideExamples button { font-size:15px; padding:8px }
   .example { width:94% }
   .exampleCard { padding:9px }
   .exampleCaption { padding:16px 8px 8px }
@@ -410,8 +442,25 @@ summary { cursor:pointer; font-weight:650 }
 .voiceActions { display:flex; flex-wrap:wrap; margin-top:14px; gap:8px }
 #questionSettings { font-size:14px; min-height:32px; padding:4px 0; color:var(--accent) }
 #voiceStatus:not(:empty) { padding:12px; margin-top:14px; background:var(--surface); color:var(--accent); border:1px solid var(--accent); border-radius:10px; font-weight:600; overflow-wrap:anywhere }
+#stopVoice { background:var(--accent); color:var(--on); min-height:46px }
+#questionMode.speaking #voiceReview .voiceActions {
+  position:sticky; top:0; bottom:0; z-index:1; background:var(--surface); padding:6px; border-radius:12px;
+}
 @media(max-width:780px) {
   #voiceGrid { display:block }
   #voiceReview { margin-top:12px; padding:8px 12px 12px }
   #voiceGrid button { padding:7px; font-size:15px }
+  #questionMode.capturing #voiceGrid>div:first-child>:is(label,#signContext,#contextHelp,#voicePrivacy),
+  #questionMode.capturing #voiceReview>:not(#voiceStatus) { display:none }
+  #questionMode.capturing #cameraFrame video { max-height:calc(94dvh - 198px); aspect-ratio:4/3 }
+  #questionMode.capturing #voiceReview { padding:0; background:transparent }
+  #questionMode.capturing .voiceActions button { flex:auto }
+}
+@media(max-height:540px) and (orientation:landscape) {
+  #panel { position:fixed; inset:0; width:100%; z-index:2; padding:8px; border-radius:0 }
+  #panel:not(.large) #pane-asl { flex-direction:row; gap:12px }
+  #panel:not(.large) #signingPlayer:not(:fullscreen) { flex:1.15; max-height:none; min-width:0; border-bottom:0 }
+  #panel:not(.large) #aslDetails { min-width:0 }
+  #panel:not(.large) #videoControls { gap:4px }
+  #panel:not(.large) #videoControls>* { font-size:14px; padding-inline:4px }
 }

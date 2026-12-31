@@ -9,13 +9,30 @@ const openQuestion = (() => {
   const mime = ['video/webm;codecs=vp8','video/mp4','video/webm']
     .find(type => window.MediaRecorder?.isTypeSupported(type));
   let phase, stream, recorder, timer, blob, preview, task, utterance, audio, generation = 0;
+  let draft = '', edited = false;
+  const translationIds = new Map();
   const say = message => { status.textContent = message; };
   const speaking = () => !!(audio || utterance || task?.speech);
+  function showCamera(button) {
+    button.focus({preventScroll:true});
+    const frame = $('cameraFrame').getBoundingClientRect(), box = dialog.getBoundingClientRect();
+    if (frame.top < box.top + 8 || button.getBoundingClientRect().bottom > box.bottom - 8) {
+      dialog.scrollTop += frame.top - box.top - 12;
+    }
+  }
+  function showReview() {
+    $('voiceReview').scrollIntoView({block:'nearest'});
+    const button = speaking() ? $('stopVoice') : $('speakQuestion');
+    button.scrollIntoView({block:'nearest'});
+    if (speaking()) button.focus({preventScroll:true});
+  }
 
   function update() {
     const busy = !!task || speaking();
     const capturing = ['opening','ready','recording','finishing'].includes(phase);
     const recording = phase === 'recording';
+    dialog.classList.toggle('capturing',capturing);
+    dialog.classList.toggle('speaking',speaking());
     action.hidden = offlineDemo || !mime || !navigator.mediaDevices?.getUserMedia;
     action.disabled = busy || phase === 'opening' || phase === 'finishing';
     action.textContent = ({opening:'Opening camera…',ready:'Start recording',recording:'Stop recording',
@@ -32,6 +49,7 @@ const openQuestion = (() => {
     translate.disabled = busy;
     translate.textContent = task && !task.speech ? 'Translating…' : 'Translate with IRIS 5';
     $('speakQuestion').disabled = busy || capturing || !text.value.trim();
+    $('restoreQuestion').hidden = busy || capturing || !draft || edited;
     $('stopVoice').hidden = !speaking();
     $('speakQuestion').hidden = speaking();
     $('autoVoice').disabled = voice.disabled = context.readOnly = text.readOnly = busy || capturing;
@@ -48,8 +66,15 @@ const openQuestion = (() => {
     camera.srcObject = null;
     camera.classList.remove('mirrored');
   }
+  function retireQuestion() {
+    if (edited) draft = text.value.trim() ? text.value : '';
+    edited = false;
+    text.value = '';
+  }
   function clearClip() {
     generation++;
+    retireQuestion();
+    translationIds.clear();
     releaseCamera();
     camera.pause();
     camera.removeAttribute('src');
@@ -84,7 +109,7 @@ const openQuestion = (() => {
     task = null;
     stopSpeech();
     clearClip();
-    text.value = '';
+    draft = '';
     $('autoVoice').checked = false;
     say('');
     update();
@@ -119,7 +144,7 @@ const openQuestion = (() => {
       phase = 'ready';
       say('Camera on. Check your framing, then start recording.');
       update();
-      action.focus();
+      showCamera(action);
     } catch (error) {
       if (id === generation) cameraError(error.name === 'NotAllowedError'
         ? 'Camera blocked. Allow camera access or type your question.'
@@ -151,7 +176,7 @@ const openQuestion = (() => {
         phase = 'clip';
         say('Camera off. Review the clip and context before sending.');
         update();
-        translate.focus();
+        showCamera(translate);
       };
       current.start(500);
       phase = 'recording';
@@ -165,6 +190,7 @@ const openQuestion = (() => {
       tick();
       say('Recording video without sound.');
       update();
+      showCamera(action);
     } catch { cameraError('Could not record video. Try another browser or type your question.'); }
   }
   function finish() {
@@ -186,6 +212,12 @@ const openQuestion = (() => {
     text.value = "What'll be on the quiz?";
     say('Example translated earlier by IRIS 5 using the quiz date as context.');
     update();
+    showCamera($('tryQuestion'));
+  };
+  sample.onended = () => {
+    if (phase === 'sample' && dialog.open && matchMedia('(max-width:780px)').matches) {
+      showReview();
+    }
   };
   function encode(video) {
     return new Promise((resolve,reject) => {
@@ -196,31 +228,49 @@ const openQuestion = (() => {
     });
   }
   async function post(path, payload, controller) {
+    const headers = {'Content-Type':'application/json'};
+    if (path === 'translate') {
+      headers['Idempotency-Key'] = translationIds.get(payload.context);
+    }
     const response = await fetch('/api/'+path, {method:'POST',signal:controller.signal,
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,key:signingKey || undefined})});
-    if (!response.ok) throw new Error((await response.json()).error || 'Sign-Speak request failed.');
+      headers,body:JSON.stringify({...payload,key:signingKey || undefined})});
+    if (!response.ok) {
+      const result = await response.json();
+      if (!controller.signal.aborted && path === 'translate' && result.terminal) translationIds.delete(payload.context);
+      throw new Error(result.error || 'Sign-Speak request failed.');
+    }
     return path === 'speech' ? response.blob() : response.json();
   }
   translate.onclick = async () => {
     if (!blob || task || offlineDemo) return;
     camera.pause();
+    retireQuestion();
     const controller = task = new AbortController();
     update();
-    say('IRIS 5 is translating your signing…');
+    say('');
+    const hint = context.value.trim();
+    if (!translationIds.has(hint)) translationIds.set(hint, crypto.randomUUID());
+    const stopProgress = trackProgress($('questionProgress'), translationIds.get(hint), controller.signal, true);
     try {
-      const payload = {mime:blob.type,context:context.value.trim(),video:await encode(blob)};
+      const payload = {mime:blob.type,context:hint,video:await encode(blob)};
       if (controller.signal.aborted) return;
       const result = await post('translate',payload,controller);
       if (controller.signal.aborted || !dialog.open) return;
+      stopProgress();
       if (!result.text?.trim()) throw new Error('No translation received. Try again.');
+      translationIds.delete(payload.context);
       task = null;
       text.value = result.text;
       say('Translation ready. Check it before speaking.');
       update();
       if ($('autoVoice').checked) speak();
-      else text.focus();
+      else {
+        text.focus({preventScroll:true});
+        showReview();
+      }
     } catch (error) {
       if (controller.signal.aborted) return;
+      stopProgress();
       task = null;
       say(error.message);
       update();
@@ -250,6 +300,7 @@ const openQuestion = (() => {
       utterance.onerror = failed;
       say('Speaking aloud…');
       update();
+      showReview();
       synth.speak(utterance);
     } else {
       if (offlineDemo) return;
@@ -257,10 +308,12 @@ const openQuestion = (() => {
       controller.speech = true;
       say('Preparing speech with Sign-Speak…');
       update();
+      showReview();
       try {
         const sound = await post('speech',{text:input,voice:voice.value},controller);
         if (controller.signal.aborted || !dialog.open) return;
         const player = audio = new Audio(URL.createObjectURL(sound));
+        showReview();
         player.onended = done;
         player.onerror = failed;
         await player.play();
@@ -275,7 +328,13 @@ const openQuestion = (() => {
       ? 'Uses your browser’s English voice. Some devices use an online service.'
       : 'Sends only the question text to Sign-Speak for speech. Fees may apply.';
   };
-  text.oninput = () => { say(''); update(); };
+  text.oninput = () => { edited = true; say(''); update(); };
+  $('restoreQuestion').onclick = () => {
+    text.value = draft;
+    draft = '';
+    text.oninput();
+    text.focus();
+  };
   $('stopVoice').onclick = () => ended('Speech stopped.');
   $('speakQuestion').onclick = speak;
   $('resetQuestion').onclick = () => { reset(); context.value = ''; context.focus(); };

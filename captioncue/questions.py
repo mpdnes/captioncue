@@ -6,13 +6,12 @@ import threading
 import time
 from http.client import HTTPException
 from urllib.error import HTTPError
-from urllib.parse import quote
 from urllib.request import Request, build_opener
 
 from .assistant import NoRedirect
+from . import jobs
 from .signspeak import api_key
 
-ROOT = 'https://api.sign-speak.com/v1'
 MAX_VIDEO = 16 * 1024 * 1024
 REQUEST_LIMIT = 4 * ((MAX_VIDEO + 2) // 3) + 65536
 LIMIT = threading.BoundedSemaphore(2)
@@ -21,21 +20,6 @@ _client = build_opener(NoRedirect())
 
 class QuestionError(Exception):
     pass
-
-
-def request(key, path, payload=None):
-    audio = path == '/audio/speech'
-    headers = {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json',
-               'Accept': 'audio/mpeg' if audio else 'application/json'}
-    body = json.dumps(payload).encode() if payload is not None else None
-    with _client.open(Request(ROOT + path, body, headers), timeout=35) as response:
-        if audio:
-            sound = response.read(8 * 1024 * 1024 + 1)
-            if (not sound or len(sound) > 8 * 1024 * 1024
-                    or response.headers.get_content_type() != 'audio/mpeg'):
-                raise QuestionError('No playable audio returned. Try the device voice.')
-            return sound
-        return json.load(response)
 
 
 def finalize_video(raw, mime):
@@ -48,6 +32,8 @@ def finalize_video(raw, mime):
         with av.open(io.BytesIO(raw), format=container) as source, av.open(
                 result, mode='w', format=container) as dest:
             track = source.streams.video[0]
+            # WebM otherwise gets random identifiers, changing the input on a retry.
+            dest.flags |= av.container.Flags.bitexact.value
             output = dest.add_stream_from_template(track)
             frames = 0
             for packet in source.demux(track):
@@ -65,7 +51,8 @@ def finalize_video(raw, mime):
     return base64.b64encode(result.getvalue()).decode('ascii')
 
 
-def translate(key, data):
+def translate(key, data, token=None):
+    deadline = time.monotonic() + 85
     clip, mime, context = data.get('video'), data.get('mime'), data.get('context', '')
     if not isinstance(context, str) or len(context) > 1500:
         raise ValueError('Keep the context under 1,501 characters.')
@@ -81,16 +68,9 @@ def translate(key, data):
     payload = {'model': 'iris.5.glance', 'input': {'data': finalize_video(raw, mime), 'mime_type': mime}}
     if context.strip():
         payload['hint'] = context.strip()
-    path = '/sign/translations'
-    job = request(key, path, payload)
-    deadline = time.monotonic() + 85
-    while job['status'] in ('queued', 'in_progress'):
-        if time.monotonic() >= deadline:
-            raise QuestionError('Translation timed out. Try a shorter question.')
-        time.sleep(1)
-        job = request(key, path + '/' + quote(job['id'], safe=''))
+    job = jobs.run(key, '/sign/translations', payload, token, deadline)
     if job['status'] != 'completed':
-        raise QuestionError('IRIS 5 could not translate this clip. Please sign again or type your question.')
+        raise jobs.FailedJob('IRIS 5 could not translate this clip. Please sign again or type your question.')
     text = job.get('text')
     if not isinstance(text, str) or not text.strip():
         raise QuestionError('No signing recognized. Check that your face and hands are visible.')
@@ -103,7 +83,14 @@ def speech(key, data):
         raise ValueError('Choose a Sign-Speak voice.')
     if not isinstance(text, str) or not 0 < len(text.strip()) <= 4096:
         raise ValueError('Enter a question of up to 4,096 characters.')
-    return request(key, '/audio/speech', {'model': 'tts.1', 'input': text.strip(), 'voice': voice})
+    body = json.dumps({'model': 'tts.1', 'input': text.strip(), 'voice': voice}).encode()
+    headers = {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json', 'Accept': 'audio/mpeg'}
+    with _client.open(Request(jobs.ROOT + '/audio/speech', body, headers), timeout=35) as response:
+        sound = response.read(8 * 1024 * 1024 + 1)
+        if (not sound or len(sound) > 8 * 1024 * 1024
+                or response.headers.get_content_type() != 'audio/mpeg'):
+            raise QuestionError('No playable audio returned. Try the device voice.')
+        return sound
 
 
 def respond(handler, data, audio):
@@ -115,13 +102,18 @@ def respond(handler, data, audio):
     try:
         if audio:
             return handler.send_body(speech(key, data), 'audio/mpeg')
-        return handler.send({'text': translate(key, data)})
+        return handler.send({'text': translate(key, data, handler.headers.get('Idempotency-Key'))})
     except HTTPError as exc:
         message = {401: 'Check your Sign-Speak v1 key.', 403: 'Check your Sign-Speak access.',
                    429: 'Sign-Speak usage limit reached. Try again later.',
                    413: 'The recording is too large. Try a shorter question.'}.get(exc.code)
         return handler.send({'error': message or 'Sign-Speak declined this request. Check your input and try again.'},
                             429 if exc.code == 429 else 502)
+    except jobs.FailedJob as exc:
+        return handler.send({'error': str(exc), 'terminal': True}, 502)
+    except TimeoutError:
+        message = 'Speech timed out. Try the device voice.' if audio else 'Translation timed out. Retry this clip to resume.'
+        return handler.send({'error': message}, 504)
     except QuestionError as exc:
         return handler.send({'error': str(exc)}, 502)
     except (OSError, HTTPException, KeyError, TypeError, json.JSONDecodeError):
